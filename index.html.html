@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>英打快手 - 悠閒打地鼠（慢速版）</title>
+<style>
+  body {
+    margin: 0; background: #14532d; color: #f0fdf4;
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; user-select: none;
+  }
+  .hud {
+    width: 680px; display: flex; justify-content: space-between;
+    background: #052e16; padding: 14px 28px; border-radius: 0 0 16px 16px;
+    border-bottom: 3px solid #22c55e; box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    font-size: 1.25rem;
+  }
+  .hud span { font-weight: bold; color: #facc15; }
+  .grid {
+    display: grid; grid-template-columns: repeat(3, 190px); grid-template-rows: repeat(3, 150px);
+    gap: 22px; margin-top: 25px; padding: 25px;
+    background: #166534; border-radius: 20px; border: 4px solid #15803d;
+  }
+  .hole {
+    position: relative; background: #3f2e21; border-radius: 50%;
+    border: 6px solid #271c14; box-shadow: inset 0 12px 15px rgba(0,0,0,0.7);
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .mole {
+    position: absolute; bottom: -130px; width: 135px; height: 125px;
+    background: #a16207; border-radius: 65px 65px 15px 15px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transition: bottom 0.25s ease-out;
+    border: 3px solid #713f12;
+  }
+  .mole.up { bottom: 5px; }
+  .mole.gold { background: linear-gradient(135deg, #facc15, #ca8a04); border-color: #fef08a; color: #422006; }
+  .mole.bomb { background: #991b1b; border-color: #f87171; }
+  .mole-icon { font-size: 2rem; line-height: 1; }
+  .mole-word {
+    margin-top: 4px; padding: 2px 10px; border-radius: 8px;
+    background: rgba(0,0,0,0.65); color: #fff;
+    font-size: 1.4rem; font-weight: bold; letter-spacing: 2px;
+  }
+  .typed { color: #4ade80; }
+  .hit-fx {
+    position: absolute; font-size: 1.6rem; font-weight: bold;
+    animation: floatUp 0.7s forwards; pointer-events: none; z-index: 10;
+  }
+  @keyframes floatUp {
+    0% { opacity: 1; transform: translateY(0) scale(1); }
+    100% { opacity: 0; transform: translateY(-45px) scale(1.3); }
+  }
+  #overlay {
+    position: fixed; inset: 0; background: rgba(5, 46, 22, 0.9);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 30;
+  }
+  button {
+    padding: 12px 32px; font-size: 1.3rem; font-weight: bold;
+    background: #22c55e; color: #052e16; border: none; border-radius: 10px;
+    cursor: pointer; margin-top: 15px;
+  }
+</style>
+</head>
+<body>
+
+  <div class="hud">
+    <div>剩餘時間: <span id="time">60</span>s</div>
+    <div>得分: <span id="score">0</span></div>
+    <div>連擊: <span id="combo">0</span></div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div id="overlay">
+    <h1 id="title">🐢 悠閒打地鼠（慢速練習版）</h1>
+    <p id="desc">地鼠停留時間延長，慢慢看清楚字母再敲擊！<br>🐹 普通地鼠 +100 ｜ 👑 黃金地鼠 +300 (+3秒) ｜ 💣 炸彈別按</p>
+    <button onclick="startGame()">開始練習</button>
+  </div>
+
+<script>
+  // 精選簡短好打的單字
+  const words = ["at", "go", "up", "hi", "ok", "cat", "dog", "sun", "fly", "box", "key", "sky", "fox", "gem", "ace"];
+  const grid = document.getElementById("grid");
+  const overlay = document.getElementById("overlay");
+
+  let holes = [], lockedHoleIdx = -1;
+  let score = 0, combo = 0, timeLeft = 60, gameRunning = false;
+  let spawnInterval, clockInterval;
+
+  for (let i = 0; i < 9; i++) {
+    const hole = document.createElement("div");
+    hole.className = "hole";
+    hole.innerHTML = `<div class="mole" id="mole-${i}"><div class="mole-icon">🐹</div><div class="mole-word"></div></div>`;
+    grid.appendChild(hole);
+    holes.push({ active: false, word: "", typed: "", type: "normal", hideTimer: null, el: hole });
+  }
+
+  function startGame() {
+    score = 0; combo = 0; timeLeft = 60; lockedHoleIdx = -1; gameRunning = true;
+    holes.forEach((_, i) => hideMole(i));
+    updateHUD();
+    overlay.style.display = "none";
+
+    popMole();
+    // 放慢：每 1.7 秒才冒出一隻新地鼠
+    spawnInterval = setInterval(popMole, 1700);
+    clockInterval = setInterval(() => {
+      timeLeft--;
+      updateHUD();
+      if (timeLeft <= 0) endGame();
+    }, 1000);
+  }
+
+  function popMole() {
+    if (!gameRunning) return;
+    const emptyIndices = holes.map((h, i) => !h.active ? i : -1).filter(i => i !== -1);
+    if (emptyIndices.length === 0) return;
+
+    const idx = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
+    const word = words[Math.floor(Math.random() * words.length)];
+    if (holes.some(h => h.active && h.word[0] === word[0])) return;
+
+    const r = Math.random();
+    const type = r < 0.18 ? "gold" : (r < 0.28 ? "bomb" : "normal");
+    const h = holes[idx];
+    h.active = true; h.word = word; h.typed = ""; h.type = type;
+
+    const moleEl = document.getElementById(`mole-${idx}`);
+    moleEl.className = `mole up ${type}`;
+    moleEl.querySelector(".mole-icon").textContent = type === "gold" ? "👑" : (type === "bomb" ? "💣" : "🐹");
+    renderMoleText(idx);
+
+    // 放慢：停留長達 5.5 秒（黃金地鼠 4.2 秒）
+    const stayMs = type === "gold" ? 4200 : 5500;
+    h.hideTimer = setTimeout(() => hideMole(idx), stayMs);
+  }
+
+  function hideMole(idx) {
+    const h = holes[idx];
+    h.active = false;
+    clearTimeout(h.hideTimer);
+    if (lockedHoleIdx === idx) lockedHoleIdx = -1;
+    document.getElementById(`mole-${idx}`).classList.remove("up");
+  }
+
+  function renderMoleText(idx) {
+    const h = holes[idx];
+    const wordEl = document.getElementById(`mole-${idx}`).querySelector(".mole-word");
+    wordEl.innerHTML = `<span class="typed">${h.typed}</span>${h.word.slice(h.typed.length)}`;
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (!gameRunning || e.key.length !== 1) return;
+    const key = e.key.toLowerCase();
+
+    if (lockedHoleIdx === -1) {
+      lockedHoleIdx = holes.findIndex(h => h.active && h.word[0] === key);
+    }
+
+    if (lockedHoleIdx !== -1) {
+      const h = holes[lockedHoleIdx];
+      if (h.type === "bomb") {
+        score = Math.max(0, score - 150); combo = 0;
+        showFloatText(lockedHoleIdx, "💥 -150", "#ef4444");
+        hideMole(lockedHoleIdx); updateHUD(); return;
+      }
+
+      if (key === h.word[h.typed.length]) {
+        h.typed += key; combo++;
+        renderMoleText(lockedHoleIdx);
+
+        if (h.typed === h.word) {
+          if (h.type === "gold") {
+            score += 300; timeLeft += 3;
+            showFloatText(lockedHoleIdx, "👑 +300 (+3s)", "#facc15");
+          } else {
+            const pts = 100 + Math.floor(combo / 5) * 20;
+            score += pts;
+            showFloatText(lockedHoleIdx, `🔨 +${pts}`, "#4ade80");
+          }
+          hideMole(lockedHoleIdx);
+        }
+      } else {
+        combo = 0;
+      }
+      updateHUD();
+    }
+  });
+
+  function showFloatText(idx, text, color) {
+    const fx = document.createElement("div");
+    fx.className = "hit-fx"; fx.textContent = text; fx.style.color = color;
+    holes[idx].el.appendChild(fx);
+    setTimeout(() => fx.remove(), 700);
+  }
+
+  function updateHUD() {
+    document.getElementById("time").textContent = timeLeft;
+    document.getElementById("score").textContent = score;
+    document.getElementById("combo").textContent = combo;
+  }
+
+  function endGame() {
+    gameRunning = false;
+    clearInterval(spawnInterval); clearInterval(clockInterval);
+    document.getElementById("title").textContent = `⏰ 練習結束！得分：${score}`;
+    document.getElementById("desc").textContent = "節奏掌握得很好！想再挑戰一次嗎？";
+    overlay.querySelector("button").textContent = "再玩一次";
+    overlay.style.display = "flex";
+  }
+</script>
+</body>
+</html>
